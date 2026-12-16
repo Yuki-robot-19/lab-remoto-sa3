@@ -1,0 +1,62 @@
+# Execucao: docker compose up --build
+#  1) gen-certs  -> cria CA, certificado do servidor e do cliente (mTLS) num volume
+#  2) lab-server -> servico SA3 gRPC (TLS/mTLS + JWT + RBAC/ABAC + auditoria)
+#  3) lab-client -> cliente de demonstracao; imprime cenarios e termina
+
+services:
+  gen-certs:
+    image: alpine/openssl
+    entrypoint: ["/bin/sh", "-c", "tr -d '\\r' < /scripts/gen-certs.sh | sh -s -- /certs"]
+    volumes:
+      - ./scripts:/scripts:ro
+      - certs-data:/certs
+    networks: [labnet]
+
+  lab-server:
+    build: .
+    image: labremoto-sa3:1.0
+    container_name: lab-server
+    depends_on:
+      gen-certs:
+        condition: service_completed_successfully
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-segredo-de-demonstracao-trocar-em-producao-0123456789}
+      JWT_TTL_SECONDS: "900"
+      MTLS: "true"
+      CERT_DIR: /certs
+      AUDIT_FILE: /data/audit.jsonl
+      NODE_ID: lab-server-1
+    volumes:
+      - certs-data:/certs:ro
+      - audit-data:/data
+    networks: [labnet]
+    expose:
+      - "50051"
+
+  lab-client:
+    build: .
+    image: labremoto-sa3:1.0
+    container_name: lab-client
+    command: ["java", "-cp", "/app/app.jar", "br.senai.fatesg.labremoto.DemoClient"]
+    depends_on:
+      gen-certs:
+        condition: service_completed_successfully
+      lab-server:
+        condition: service_started
+    environment:
+      GRPC_HOST: lab-server
+      MTLS: "true"
+      CERT_DIR: /certs
+    volumes:
+      - certs-data:/certs:ro
+    networks: [labnet]
+    restart: "no"
+
+networks:
+  labnet:
+    driver: bridge
+    internal: true   # rede isolada: sem acesso externo nem portas publicadas no host
+
+volumes:
+  certs-data:
+  audit-data:
