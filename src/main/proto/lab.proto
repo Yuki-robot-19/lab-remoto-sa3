@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+package labremoto.v1;
+
+option java_multiple_files = true;
+option java_package = "br.senai.fatesg.labremoto.grpc";
+option java_outer_classname = "LabProto";
+
+message Vazio {}
+
+// ---------------------------------------------------------------- Autenticacao
+service AuthService {
+  // Unica chamada publica: troca usuario/senha por um token JWT.
+  rpc Login(LoginRequest) returns (LoginResponse);
+}
+
+message LoginRequest {
+  string usuario = 1;
+  string senha = 2;
+}
+
+message LoginResponse {
+  string token = 1;
+  string papel = 2;
+  int64 expira_em_epoch = 3;
+}
+
+// ---------------------------------------------------------------- Laboratorio
+enum CategoriaMaquina {
+  CATEGORIA_NAO_ESPECIFICADA = 0;
+  BASICO = 1;
+  AVANCADO = 2;
+}
+
+enum EstadoReserva {
+  ESTADO_NAO_ESPECIFICADO = 0;
+  RESERVADA = 1;
+  EM_USO = 2;
+  ENCERRADA = 3;
+}
+
+message Maquina {
+  string id = 1;
+  string nome = 2;
+  CategoriaMaquina categoria = 3;
+  string descricao = 4;
+}
+
+message ListarMaquinasResponse {
+  repeated Maquina maquinas = 1;
+}
+
+message ReservaRequest {
+  string maquina_id = 1;
+  int64 inicio_epoch = 2;    // 0 = agora (segundos desde 1970-01-01 UTC)
+  int32 duracao_minutos = 3;
+}
+
+message Reserva {
+  string id = 1;
+  string maquina_id = 2;
+  string usuario = 3;
+  int64 inicio_epoch = 4;
+  int64 fim_epoch = 5;
+  EstadoReserva estado = 6;
+}
+
+message SessaoRequest {
+  string reserva_id = 1;
+}
+
+message ListarSessoesResponse {
+  repeated Reserva sessoes = 1;
+}
+
+service LabService {
+  rpc ListarMaquinas(Vazio) returns (ListarMaquinasResponse);
+  rpc ReservarMaquina(ReservaRequest) returns (Reserva);
+  rpc IniciarSessao(SessaoRequest) returns (Reserva);
+  rpc EncerrarSessao(SessaoRequest) returns (Reserva);
+  rpc ListarSessoesAtivas(Vazio) returns (ListarSessoesResponse);
+}
+
+// ---------------------------------------------------------------- Auditoria
+message FiltroAuditoria {
+  string usuario = 1;     // vazio = todos
+  string resultado = 2;   // SUCESSO | NEGADO | FALHA; vazio = todos
+  int32 limite = 3;       // 0 = ultimos 50
+}
+
+message RegistroAuditoria {
+  int64 seq = 1;
+  string timestamp_utc = 2;
+  string usuario = 3;
+  string papel = 4;
+  string operacao = 5;
+  string recurso = 6;
+  string resultado = 7;
+  string status_grpc = 8;
+  string detalhe = 9;
+  string ip_origem = 10;
+  string no = 11;
+  string hash_anterior = 12;
+  string hash = 13;
+}
+
+message IntegridadeResponse {
+  bool integra = 1;
+  int64 registros = 2;
+  int64 primeiro_invalido = 3;  // 0 quando integra
+}
+
+service AuditService {
+  // Server streaming: o docente recebe os registros um a um.
+  rpc Consultar(FiltroAuditoria) returns (stream RegistroAuditoria);
+  rpc VerificarIntegridade(Vazio) returns (IntegridadeResponse);
+}
